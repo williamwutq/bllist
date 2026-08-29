@@ -35,10 +35,10 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-bllist = "0.2"
+bllist = "0.3"
 
 # Enable async wrappers (requires a Tokio runtime):
-# bllist = { version = "0.2", features = ["async"] }
+# bllist = { version = "0.3", features = ["async"] }
 ```
 
 ### Fixed-size blocks

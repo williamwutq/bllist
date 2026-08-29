@@ -4,6 +4,21 @@ Durable, crash-safe, checksummed block-based linked list allocators stored in a 
 
 `bllist` builds on [`bstack`](https://crates.io/crates/bstack) to provide persistent linked lists backed by fixed-size or variable-size blocks. Every block carries a CRC32 checksum; writes flush durably to disk before returning; and the file survives unclean shutdowns through automatic orphan recovery on the next open.
 
+> [!WARNING]
+> **`bllist` is deprecated and no longer developed.** Version 0.4.0 exists only to
+> stay compatible with `bstack` 0.4.x; no further features or fixes are planned.
+>
+> For almost every use, [`bstack`](https://crates.io/crates/bstack) itself is the
+> better choice. `BStackByteVec` gives you a persistent, resizable byte sequence
+> with far better locality than any linked list, and `bstack`'s allocator suite
+> (`SegregatedBStackAllocator`, `CheckedSlabBStackAllocator`,
+> `FirstFitBStackAllocator`, `GhostTreeBstackAllocator`, ...) covers the
+> block-management ground this crate was built for.
+>
+> A linked list on disk pays a seek per link and has no useful locality. The one
+> operation it does better is **O(1) insertion or removal in the middle** given a
+> block reference. If that is not your bottleneck, use `bstack` directly.
+
 [![Crates.io](https://img.shields.io/crates/v/bllist)](https://crates.io/crates/bllist)
 [![Docs.rs](https://img.shields.io/docsrs/bllist)](https://docs.rs/bllist)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -35,7 +50,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-bllist = "0.3"
+bllist = "0.4"
 
 # Enable async wrappers (requires a Tokio runtime):
 # bllist = { version = "0.3", features = ["async"] }
@@ -496,13 +511,52 @@ list.bstack().get_into(start, &mut frame[offset..])?;
 
 ---
 
+## Upgrading from 0.3 — on-disk format change
+
+`bllist` 0.4.0 moves to `bstack` 0.4.x, whose file header grew from 16 to 32
+bytes (the extra space holds a write-in-progress journal that makes in-place
+mutations crash-atomic). **A file written by `bllist` 0.3 or earlier is rejected
+by 0.4.0.**
+
+Upgrade each existing file once, before opening it:
+
+```rust
+use bllist::FixedBlockList;
+
+// Errors if the file is not a legacy file, so it is safe to skip
+// once a file has already been upgraded.
+let _ = bllist::bstack::BStack::migrate("data.blls");
+
+let list = FixedBlockList::<52>::open("data.blls")?;
+```
+
+`migrate` rewrites the file through a sibling `data.blls.migrating` and renames
+it atomically, so a crash mid-upgrade leaves either the intact original or the
+finished new file — never a corrupt one. The `bllist` layer above the BStack
+header is untouched: block offsets are logical, so the header growth is
+invisible to the list structure.
+
+Files created by 0.4.0 need no migration.
+
+### Other breaking changes
+
+- **`bllist::allocator` (`BinAlloc`, `RepairLevel`, `ReservedAllocator`) was
+  removed.** It was never used by any of the four list types, and `bstack`
+  0.4.x ships `SegregatedBStackAllocator` — the same binned free-list design,
+  plus in-place resize, leak reclamation, double-free detection, and `Sync`
+  operation under the `atomic` feature. Use that instead.
+- **The `bstack` dependency no longer enables the `alloc` or `atomic`
+  features**, only `set`.
+
+---
+
 ## File layouts
 
 ### `FixedBlockList` files (`"BLLS"`)
 
 ```
 ┌──────────────────────────┬───────────────────────────────────────────┐
-│  BStack header (16 B)    │  bllist header (24 B, logical offset 0)   │
+│  BStack header (32 B)    │  bllist header (24 B, logical offset 0)   │
 │  "BSTK" magic + clen     │  "BLLS" + version + root + free_head      │
 ├──────────────────────────┴───────────────────────────────────────────┤
 │  Block 0  (PAYLOAD_CAPACITY+12 bytes, logical offset 24)             │
@@ -520,7 +574,7 @@ list.bstack().get_into(start, &mut frame[offset..])?;
 
 ```
 ┌──────────────────────────┬───────────────────────────────────────────────┐
-│  BStack header (16 B)    │  bllist-dynamic header (272 B, logical off 0) │
+│  BStack header (32 B)    │  bllist-dynamic header (272 B, logical off 0) │
 │  "BSTK" magic + clen     │  "BLLD" + version + root + bin_heads[32]      │
 ├──────────────────────────┴───────────────────────────────────────────────┤
 │  Block (total size = 2^k bytes, k ≥ 5)                                   │
@@ -539,7 +593,7 @@ list.bstack().get_into(start, &mut frame[offset..])?;
 
 ```
 ┌──────────────────────────┬──────────────────────────────────────────────────────────┐
-│  BStack header (16 B)    │  bllist-dbl-fixed header (32 B, logical offset 0)        │
+│  BStack header (32 B)    │  bllist-dbl-fixed header (32 B, logical offset 0)        │
 │  "BSTK" magic + clen     │  "BLDF" + version + root + tail + free_head              │
 ├──────────────────────────┴──────────────────────────────────────────────────────────┤
 │  Block 0  (PAYLOAD_CAPACITY+20 bytes, logical offset 32)                            │
@@ -557,7 +611,7 @@ list.bstack().get_into(start, &mut frame[offset..])?;
 
 ```
 ┌──────────────────────────┬──────────────────────────────────────────────────────────────┐
-│  BStack header (16 B)    │  bllist-dbl-dynamic header (280 B, logical off 0)            │
+│  BStack header (32 B)    │  bllist-dbl-dynamic header (280 B, logical off 0)            │
 │  "BSTK" magic + clen     │  "BLDD" + version + root + tail + bin_heads[32]              │
 ├──────────────────────────┴──────────────────────────────────────────────────────────────┤
 │  Block (total size = 2^k bytes, k ≥ 5)                                                  │

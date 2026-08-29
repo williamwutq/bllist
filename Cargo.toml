@@ -1,6 +1,6 @@
 [package]
 name = "bllist"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 authors = ["William Wu <williamwutq@gmail.com>", "Claude <claude@anthropic.com>"]
 license = "MIT"
@@ -15,7 +15,7 @@ keywords = ["list", "persistent", "file-backed", "database", "binary"]
 async = ["dep:tokio"]
 
 [dependencies]
-bstack = { version = ">=0.2.3", features = ["set", "alloc", "atomic"] }
+bstack = { version = "0.4.3", features = ["set"] }
 crc32fast = "1.5"
 tokio = { version = "1", features = ["rt"], optional = true }
 

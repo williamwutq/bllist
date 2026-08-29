@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! ┌──────────────────────────┬───────────────────────────────────────────────┐
-//! │  BStack header (16 B)    │  bllist-dynamic header (272 B, logical off 0) │
+//! │  BStack header (32 B)    │  bllist-dynamic header (272 B, logical off 0) │
 //! │  "BSTK" magic + clen     │  "BLLD" + version + root + bin_heads[32]      │
 //! ├──────────────────────────┴───────────────────────────────────────────────┤
 //! │  Block (total size = 2^k bytes)                                          │

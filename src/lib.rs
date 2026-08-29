@@ -3,6 +3,28 @@
 //! `bllist` provides durable, crash-safe, checksummed block-based linked-list
 //! allocators built on top of a single [`bstack`] file.
 //!
+//! <div class="warning">
+//!
+//! **`bllist` is deprecated and no longer developed.**  Version 0.4.0 exists
+//! only to stay compatible with [`bstack`] 0.4.x; no further features or fixes
+//! are planned.
+//!
+//! For almost every use, [`bstack`] itself is the better choice.
+//! `BStackByteVec` gives you a persistent, resizable
+//! byte sequence with far better locality than any linked list, and `bstack`'s
+//! allocator suite (`SegregatedBStackAllocator`,
+//! `CheckedSlabBStackAllocator`,
+//! `FirstFitBStackAllocator`,
+//! `GhostTreeBstackAllocator`, ...) covers
+//! the block-management ground this crate was built for.
+//!
+//! A linked list on disk pays a seek per link and has no useful locality.  The
+//! one operation it does better is **O(1) insertion or removal in the middle**
+//! given a block reference.  If that is not your bottleneck, use `bstack`
+//! directly.
+//!
+//! </div>
+//!
 //! Four allocator types are available:
 //!
 //! | Type | Block size | Links | File magic | Use when |
@@ -58,7 +80,7 @@
 //!
 //! ```text
 //! ┌──────────────────────────┬───────────────────────────────────────────┐
-//! │  BStack header (16 B)    │  bllist header (24 B at logical offset 0) │
+//! │  BStack header (32 B)    │  bllist header (24 B at logical offset 0) │
 //! │  "BSTK" magic + clen     │  "BLLS" + version + root + free_head      │
 //! ├──────────────────────────┴───────────────────────────────────────────┤
 //! │  Block 0  (PAYLOAD_CAPACITY+12 bytes, logical offset 24)             │
@@ -72,7 +94,7 @@
 //!
 //! ```text
 //! ┌──────────────────────────┬───────────────────────────────────────────────┐
-//! │  BStack header (16 B)    │  bllist-dynamic header (272 B, logical off 0) │
+//! │  BStack header (32 B)    │  bllist-dynamic header (272 B, logical off 0) │
 //! │  "BSTK" magic + clen     │  "BLLD" + version + root + bin_heads[32]      │
 //! ├──────────────────────────┴───────────────────────────────────────────────┤
 //! │  Block (total size = 2^k bytes, k ≥ 5)                                   │
@@ -89,6 +111,45 @@
 //!
 //! The BStack header is managed transparently by the [`bstack`] crate;
 //! callers only see logical offsets starting at 0.
+//!
+//! ## Upgrading from 0.3 — on-disk format change
+//!
+//! `bllist` 0.4.0 moves to [`bstack`] 0.4.x, whose file header grew from 16 to
+//! 32 bytes (the extra space holds a write-in-progress journal that makes
+//! in-place mutations crash-atomic).  **A file written by `bllist` 0.3 or
+//! earlier is rejected by 0.4.0.**
+//!
+//! Upgrade each existing file once, before opening it:
+//!
+//! ```no_run
+//! use bllist::FixedBlockList;
+//!
+//! // `migrate` errors if the file is not a legacy file, so it is safe to
+//! // skip once a file has already been upgraded.
+//! let _ = bllist::bstack::BStack::migrate("data.blls");
+//!
+//! let list = FixedBlockList::<52>::open("data.blls")?;
+//! # Ok::<(), bllist::Error>(())
+//! ```
+//!
+//! [`migrate`](bstack::BStack::migrate) rewrites the file through a sibling
+//! `data.blls.migrating` and renames it atomically, so a crash mid-upgrade
+//! leaves either the intact original or the finished new file — never a corrupt
+//! one.  The `bllist` layer above the BStack header is untouched: block offsets
+//! are logical, so the header growth is invisible to the list structure.
+//!
+//! Files created by 0.4.0 need no migration.
+//!
+//! ### Other breaking changes
+//!
+//! - **`bllist::allocator` (`BinAlloc`, `RepairLevel`, `ReservedAllocator`) was
+//!   removed.**  It was never used by any of the four list types, and `bstack`
+//!   0.4.x ships `SegregatedBStackAllocator`
+//!   — the same binned free-list design, plus in-place resize, leak
+//!   reclamation, double-free detection, and `Sync` operation under the
+//!   `atomic` feature.  Use that instead.
+//! - **The `bstack` dependency no longer enables the `alloc` or `atomic`
+//!   features**, only `set`.
 //!
 //! ## Crash safety
 //!
@@ -264,7 +325,14 @@
 //!
 //! [`flock`]: https://man7.org/linux/man-pages/man2/flock.2.html
 
-pub mod allocator;
+/// Re-export of the underlying [`bstack`] crate.
+///
+/// `bllist`'s public API already exposes `bstack` types (e.g.
+/// [`DynamicBlockList::bstack`]), and upgrading a pre-0.4 file needs
+/// [`bstack::BStack::migrate`], so the dependency is re-exported here rather
+/// than requiring callers to pin a matching version themselves.
+pub use bstack;
+
 pub mod block;
 pub mod dynamic;
 pub mod dynamic_dbl;

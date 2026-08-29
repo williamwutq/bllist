@@ -91,7 +91,7 @@ impl Header {
 /// | 4 | 8 | `next` | Logical offset of the next block; `0` = null |
 /// | 12 | `PAYLOAD_CAPACITY` | `payload` | User data, zero-padded to capacity |
 ///
-/// The underlying file is a valid BStack file. After the BStack header (16
+/// The underlying file is a valid BStack file. After the BStack header (32
 /// physical bytes, transparent to callers) comes a 24-byte bllist header
 /// (`"BLLS"` magic, version, root offset, free-list-head offset), followed by
 /// contiguously-packed blocks.

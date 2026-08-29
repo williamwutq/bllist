@@ -7,6 +7,72 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.4.0] - 2026-08-28
+
+**`bllist` is deprecated as of this release and is no longer developed.**  0.4.0
+exists only to stay compatible with `bstack` 0.4.x; no further features or fixes
+are planned.  For almost every use `bstack` itself is the better choice — its
+`BStackByteVec` is a persistent, resizable byte sequence with far better
+locality than any linked list, and its allocator suite
+(`SegregatedBStackAllocator`, `CheckedSlabBStackAllocator`,
+`FirstFitBStackAllocator`, `GhostTreeBstackAllocator`, ...) covers the
+block-management ground this crate was built for.  The one thing a persistent
+linked list still does better is O(1) insertion or removal in the middle given a
+block reference.
+
+### Changed
+
+- **`bstack` dependency raised from `>=0.2.3` to `0.4.3`.**  The four list types
+  needed no code changes: they address the file through logical offsets, so the
+  BStack header growth is invisible to them.  All 124 unit tests and the doc
+  tests pass unmodified.
+- **The `bstack` dependency now enables only the `set` feature**, down from
+  `set` + `alloc` + `atomic`.  Neither `alloc` nor `atomic` was used once
+  `BinAlloc` was removed.
+- **Documented file layouts now show a 32-byte BStack header** (was 16), in
+  `lib.rs`, `fixed.rs`, `dynamic.rs`, and the README.
+
+### Added
+
+- **`pub use bstack;`** — the underlying crate is re-exported.  `bllist`'s public
+  API already exposes `bstack` types (e.g. `DynamicBlockList::bstack`), and
+  upgrading a pre-0.4 file needs `bstack::BStack::migrate`, so callers no longer
+  have to pin a matching `bstack` version themselves.
+- **"Upgrading from 0.3" section** in the crate docs and README, covering the
+  on-disk format change and the `migrate` call.
+
+### Removed
+
+- **`bllist::allocator` — `BinAlloc`, `RepairLevel`, and `ReservedAllocator`
+  (breaking).**  The module was never used by any of the four list types, which
+  implement their own inline bin allocation.  `bstack` 0.4.x ships
+  `SegregatedBStackAllocator`, which is the same binned free-list design plus
+  in-place resize, leak reclamation by linear scan, double-free detection,
+  `alloc_uninit`, and `Sync` operation with no allocator-level lock under the
+  `atomic` feature.  Use that instead.
+
+### Breaking: on-disk format
+
+`bstack` 0.4.0 grew the file header from 16 to 32 bytes to hold a
+write-in-progress journal that makes in-place mutations crash-atomic.  **A file
+written by `bllist` 0.3 or earlier is rejected by 0.4.0.**  Upgrade each file
+once before opening it:
+
+```rust
+// Errors if the file is not a legacy file, so it is safe to skip
+// once a file has already been upgraded.
+let _ = bllist::bstack::BStack::migrate("data.blls");
+
+let list = bllist::FixedBlockList::<52>::open("data.blls")?;
+```
+
+`migrate` rewrites the file through a sibling `data.blls.migrating` and renames
+it atomically, so a crash mid-upgrade leaves either the intact original or the
+finished new file — never a corrupt one.  Files created by 0.4.0 need no
+migration.
+
+---
+
 ## [0.3.0] - 2026-08-28
 
 ### Added
